@@ -2,7 +2,7 @@
 name = "ml-fun"
 version = "0.1.0"
 description = ""
-authors = [{ name = "Stefan Mesken", email = "kappadistributive@gmail.com" }]
+authors = [{ name = "Stefan Andresen", email = "kappadistributive@gmail.com" }]
 requires-python = ">=3.11,<3.15"
 
 dependencies = [
