@@ -141,3 +141,4 @@ dmypy.json
 
 # IDE
 .idea
+ml_fun/nf/outputs
