@@ -3,6 +3,7 @@ import math
 import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from sklearn.datasets import make_moons
 from torch import Tensor
 
@@ -28,16 +29,25 @@ class CouplingLayer(nn.Module):
         nn.init.zeros_(self.net[-1].weight)
         nn.init.zeros_(self.net[-1].bias)
 
-    def forward(self, x: Tensor, _: Tensor) -> tuple[Tensor, Tensor]:
+    def get_a(self, x: Tensor, y: Tensor) -> Tensor:
+        a = x
+        if self.n_classes > 0:
+            y = F.one_hot(y, num_classes=self.n_classes).to(y.device)
+            a = torch.cat([x, y], dim=1)
+        return a
+
+    def forward(self, x: Tensor, y: Tensor) -> tuple[Tensor, Tensor]:
         """Returns (z, logdet), where logdet = log|det dz/dx| per sample."""
         x_a, x_b = x.split([self.dim_a, self.dim_b], dim=1)
-        s, t = self.net(x_a).chunk(2, dim=1)
+        a = self.get_a(x_a, y)
+        s, t = self.net(a).chunk(2, dim=1)
         z_b = x_b * torch.exp(s) + t
         return torch.cat([x_a, z_b], dim=1), s.sum(dim=1)
 
-    def inverse(self, z: Tensor, _: Tensor) -> Tensor:
+    def inverse(self, z: Tensor, y: Tensor) -> Tensor:
         z_a, z_b = z.split([self.dim_a, self.dim_b], dim=1)
-        s, t = self.net(z_a).chunk(2, dim=1)
+        a = self.get_a(z_a, y)
+        s, t = self.net(a).chunk(2, dim=1)
         x_b = (z_b - t) * torch.exp(-s)
         return torch.cat([z_a, x_b], dim=1)
 
@@ -99,20 +109,23 @@ if __name__ == "__main__":
     torch.manual_seed(0)
     device = get_device()
     print(f"Using device: {device}")
-    flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=0).to(device)
+    flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=2).to(device)
     opt = torch.optim.Adam(flow.parameters(), lr=1e-3)
 
-    for step in range(1, 3001):
+    for step in range(1, 601):
         x, y = moon_samples(1_000, device)
         loss = -flow.log_prob(x, y).mean()
         opt.zero_grad()
         loss.backward()
         opt.step()
 
-        if step == 1 or step % 250 == 0:
+        if step == 1 or step % 100 == 0:
             print(f"step {step:5d}   loss {loss.item():.3f}")
 
-    s = flow.sample(torch.zeros(1000))
+    labels = torch.cat(
+        [torch.zeros(250, dtype=torch.long), torch.ones(250, dtype=torch.long)], dim=0
+    ).to(device)
+    samples = flow.sample(labels)
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
-    ax.scatter(*s.cpu().T)
+    ax.scatter(*samples.cpu().T, c=labels.cpu().T)
     plt.show()
