@@ -1,0 +1,99 @@
+import math
+
+import matplotlib.pyplot as plt
+import torch
+import torch.nn as nn
+from sklearn.datasets import make_moons
+from torch import Tensor
+
+
+class CouplingLayer(nn.Module):
+
+    def __init__(self, dim: int, hidden: int, n_classes: int):
+        super().__init__()
+        self.dim_a = dim // 2
+        self.dim_b = dim - self.dim_a
+        self.hidden = hidden
+        self.n_classes = n_classes
+
+        self.net = nn.Sequential(
+            nn.Linear(self.dim_a + n_classes, hidden),
+            nn.ReLU(),
+            nn.Linear(hidden, hidden),
+            nn.ReLU(),
+            nn.Linear(hidden, 2 * self.dim_b),
+        )
+        assert isinstance(self.net[-1].weight, Tensor)
+        assert isinstance(self.net[-1].bias, Tensor)
+        nn.init.zeros_(self.net[-1].weight)
+        nn.init.zeros_(self.net[-1].bias)
+
+    def forward(self, x: Tensor, _: Tensor) -> tuple[Tensor, Tensor]:
+        """Returns (z, logdet), where logdet = log|det dz/dx| per sample."""
+        x_a, x_b = x.split([self.dim_a, self.dim_b], dim=1)
+        s, t = self.net(x_a).chunk(2, dim=1)
+        z_b = x_b * torch.exp(s) + t
+        return torch.cat([x_a, z_b], dim=1), s.sum(dim=1)
+
+    def inverse(self, z: Tensor, _: Tensor) -> Tensor:
+        z_a, z_b = z.split([self.dim_a, self.dim_b], dim=1)
+        s, t = self.net(z_a).chunk(2, dim=1)
+        x_b = (z_b - t) * torch.exp(-s)
+        return torch.cat([z_a, x_b], dim=1)
+
+
+class Flow(nn.Module):
+    def __init__(self, dim: int, n_layers: int, hidden: int, n_classes: int):
+        super().__init__()
+        self.dim = dim
+        self.layers = nn.ModuleList(
+            [CouplingLayer(dim, hidden, n_classes) for _ in range(n_layers)]
+        )
+
+    def forward(self, x: Tensor, y: Tensor):
+        logdet = x.new_zeros(len(x))
+        for layer in self.layers:
+            x, layer_logdet = layer(x, y)
+            logdet = logdet + layer_logdet
+            x = x.flip(1)
+        return x, logdet
+
+    def inverse(self, z: Tensor, y: Tensor):
+        for layer in reversed(self.layers):
+            assert isinstance(layer, CouplingLayer)
+            z = z.flip(1)
+            z = layer.inverse(z, y)
+        return z
+
+    def log_prob(self, x: Tensor, y: Tensor) -> Tensor:
+        z, logdet = self(x, y)
+        log_pz = -0.5 * (z**2 + math.log(2 * math.pi)).sum(dim=1)
+        return log_pz + logdet
+
+    @torch.no_grad()
+    def sample(self, y: Tensor) -> Tensor:
+        z = torch.randn(len(y), self.dim)
+        return self.inverse(z, y)
+
+
+if __name__ == "__main__":
+    torch.manual_seed(0)
+    flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=0)
+    opt = torch.optim.Adam(flow.parameters(), lr=1e-3)
+
+    for step in range(1, 3001):
+        x, y = make_moons(n_samples=3_000, noise=0.05, random_state=step)
+        x = torch.as_tensor(x, dtype=torch.float32)
+        y = torch.as_tensor(y, dtype=torch.long)
+        loss = -flow.log_prob(x, y).mean()
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+
+        if step == 1 or step % 250 == 0:
+            print(f"step {step:5d}   loss {loss.item():.3f}")
+
+    s = flow.sample(torch.zeros(1000))
+    fig, ax = plt.subplots(1, 1, figsize=(10, 10))
+    ax.scatter(*s.cpu().T)
+    plt.show()
