@@ -72,19 +72,30 @@ class Flow(nn.Module):
 
     @torch.no_grad()
     def sample(self, y: Tensor) -> Tensor:
-        z = torch.randn(len(y), self.dim)
+        p = next(self.parameters())
+        z = torch.randn(len(y), self.dim, device=p.device)
         return self.inverse(z, y)
+
+
+def device() -> torch.device:
+    kind = "cpu"
+    if torch.cuda.is_available():
+        kind = "cuda"
+    elif torch.backends.mps.is_available():
+        kind = "mps"
+    return torch.device(kind)
 
 
 if __name__ == "__main__":
     torch.manual_seed(0)
-    flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=0)
+    print(f"Using device: {device()}")
+    flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=0).to(device())
     opt = torch.optim.Adam(flow.parameters(), lr=1e-3)
 
     for step in range(1, 3001):
-        x, y = make_moons(n_samples=3_000, noise=0.05, random_state=step)
-        x = torch.as_tensor(x, dtype=torch.float32)
-        y = torch.as_tensor(y, dtype=torch.long)
+        x, y = make_moons(n_samples=1_000, noise=0.05, random_state=step)
+        x = torch.as_tensor(x, dtype=torch.float32).to(device())
+        y = torch.as_tensor(y, dtype=torch.long).to(device())
         loss = -flow.log_prob(x, y).mean()
         opt.zero_grad()
         loss.backward()
