@@ -77,7 +77,7 @@ class Flow(nn.Module):
         return self.inverse(z, y)
 
 
-def device() -> torch.device:
+def get_device() -> torch.device:
     kind = "cpu"
     if torch.cuda.is_available():
         kind = "cuda"
@@ -86,16 +86,24 @@ def device() -> torch.device:
     return torch.device(kind)
 
 
+def moon_samples(n: int, device: torch.device) -> tuple[Tensor, Tensor]:
+    x, y = make_moons(
+        n_samples=n, noise=0.05, random_state=torch.randint(0, 2**30, (1,)).item()
+    )
+    x = torch.as_tensor(x, dtype=torch.float32).to(device)
+    y = torch.as_tensor(y, dtype=torch.long).to(device)
+    return x, y
+
+
 if __name__ == "__main__":
     torch.manual_seed(0)
-    print(f"Using device: {device()}")
-    flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=0).to(device())
+    device = get_device()
+    print(f"Using device: {device}")
+    flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=0).to(device)
     opt = torch.optim.Adam(flow.parameters(), lr=1e-3)
 
     for step in range(1, 3001):
-        x, y = make_moons(n_samples=1_000, noise=0.05, random_state=step)
-        x = torch.as_tensor(x, dtype=torch.float32).to(device())
-        y = torch.as_tensor(y, dtype=torch.long).to(device())
+        x, y = moon_samples(1_000, device)
         loss = -flow.log_prob(x, y).mean()
         opt.zero_grad()
         loss.backward()
