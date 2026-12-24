@@ -145,7 +145,8 @@ def plt_moon(flow: Flow, device: torch.device, n_samples: int = 500) -> None:
         flow.train(before)
 
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
-    ax.scatter(*samples.cpu(), c=labels.cpu())
+    samples = samples.cpu()
+    ax.scatter(x=samples[:, 0], y=samples[:, 1], c=labels.cpu())
     output_dir = Path(__file__).parent / "data"
     output_dir.mkdir(exist_ok=True)
     fig.savefig(output_dir / "sample.png")
