@@ -1,11 +1,11 @@
 import math
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 from sklearn.datasets import make_moons
-from torch import Tensor
+from torch import Tensor, nn
 
 
 class CouplingLayer(nn.Module):
@@ -105,8 +105,7 @@ def moon_samples(n: int, device: torch.device) -> tuple[Tensor, Tensor]:
     return x, y
 
 
-if __name__ == "__main__":
-    torch.manual_seed(0)
+def exp_moon() -> None:
     device = get_device()
     print(f"Using device: {device}")
     flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=2).to(device)
@@ -122,10 +121,29 @@ if __name__ == "__main__":
         if step == 1 or step % 100 == 0:
             print(f"step {step:5d}   loss {loss.item():.3f}")
 
+    plt_moon(flow, device)
+
+
+@torch.no_grad()
+def plt_moon(flow: Flow, device: torch.device, n_samples: int = 500) -> None:
+    n_samples_zero = n_samples // 2
+    n_samples_one = n_samples - n_samples_zero
     labels = torch.cat(
-        [torch.zeros(250, dtype=torch.long), torch.ones(250, dtype=torch.long)], dim=0
+        [
+            torch.zeros(n_samples_zero, dtype=torch.long),
+            torch.ones(n_samples_one, dtype=torch.long),
+        ],
+        dim=0,
     ).to(device)
     samples = flow.sample(labels)
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
     ax.scatter(*samples.cpu().T, c=labels.cpu().T)
     plt.show()
+    output_dir = Path(__file__).parent / "data"
+    output_dir.mkdir(exist_ok=True)
+    fig.savefig(output_dir / "sample.png")
+
+
+if __name__ == "__main__":
+    torch.manual_seed(0)
+    exp_moon()
