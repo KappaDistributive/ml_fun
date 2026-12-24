@@ -109,6 +109,7 @@ def exp_moon() -> None:
     device = get_device()
     print(f"Using device: {device}")
     flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=2).to(device)
+    flow.train()
     opt = torch.optim.Adam(flow.parameters(), lr=1e-3)
 
     for step in range(1, 601):
@@ -135,13 +136,20 @@ def plt_moon(flow: Flow, device: torch.device, n_samples: int = 500) -> None:
         ],
         dim=0,
     ).to(device)
-    samples = flow.sample(labels)
+
+    before = flow.training
+    try:
+        flow.eval()
+        samples = flow.sample(labels)
+    finally:
+        flow.train(before)
+
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
     ax.scatter(*samples.cpu().T, c=labels.cpu().T)
-    plt.show()
     output_dir = Path(__file__).parent / "data"
     output_dir.mkdir(exist_ok=True)
     fig.savefig(output_dir / "sample.png")
+    plt.show()
 
 
 if __name__ == "__main__":
