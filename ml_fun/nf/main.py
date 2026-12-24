@@ -4,6 +4,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import torch
 import torch.nn.functional as F
+from matplotlib.axes import Axes
+from matplotlib.backend_bases import MouseEvent
+from matplotlib.figure import Figure
 from sklearn.datasets import make_moons
 from torch import Tensor, nn
 
@@ -81,9 +84,9 @@ class Flow(nn.Module):
         return log_pz + logdet
 
     @torch.no_grad()
-    def sample(self, y: Tensor) -> Tensor:
-        p = next(self.parameters())
-        z = torch.randn(len(y), self.dim, device=p.device)
+    def sample(self, y: Tensor, z: Tensor | None = None) -> Tensor:
+        if z is None:
+            z = torch.randn(len(y), self.dim, device=y.device)
         return self.inverse(z, y)
 
 
@@ -108,12 +111,12 @@ def moon_samples(n: int, device: torch.device) -> tuple[Tensor, Tensor]:
 def exp_moon() -> None:
     device = get_device()
     print(f"Using device: {device}")
-    flow = Flow(dim=2, n_layers=6, hidden=64, n_classes=2).to(device)
+    flow = Flow(dim=2, n_layers=4, hidden=64, n_classes=2).to(device)
     flow.train()
     opt = torch.optim.Adam(flow.parameters(), lr=1e-3)
 
     for step in range(1, 601):
-        x, y = moon_samples(1_000, device)
+        x, y = moon_samples(2_000, device)
         loss = -flow.log_prob(x, y).mean()
         opt.zero_grad()
         loss.backward()
@@ -131,26 +134,67 @@ def plt_moon(flow: Flow, device: torch.device, n_samples: int = 500) -> None:
     n_samples_one = n_samples - n_samples_zero
     labels = torch.cat(
         [
-            torch.zeros(n_samples_zero, dtype=torch.long),
-            torch.ones(n_samples_one, dtype=torch.long),
+            torch.zeros(n_samples_zero, dtype=torch.long, device=device),
+            torch.ones(n_samples_one, dtype=torch.long, device=device),
         ],
         dim=0,
-    ).to(device)
+    )
 
     before = flow.training
     try:
         flow.eval()
-        samples = flow.sample(labels)
+        noise = torch.randn(len(labels), flow.dim).to(device)
+        samples = flow.sample(labels, noise)
     finally:
         flow.train(before)
 
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
-    samples = samples.cpu()
+    samples, noise = samples.cpu(), noise.cpu()
+    ax.scatter(x=noise[:, 0], y=noise[:, 1], c="gray", alpha=0.5, s=10)
+    delta = samples - noise
+    ax.quiver(
+        noise[:, 0],
+        noise[:, 1],
+        delta[:, 0],
+        delta[:, 1],
+        angles="xy",
+        scale_units="xy",
+        scale=1,
+        color="gray",
+        alpha=0.3,
+        width=0.001,
+    )
     ax.scatter(x=samples[:, 0], y=samples[:, 1], c=labels.cpu())
+    ax.set_aspect("equal")
+    lo, hi = samples.min(dim=0).values, samples.max(dim=0).values
+    margin = 0.1 * (hi - lo).max().item()
+    ax.set_xlim(lo[0].item() - margin, hi[0].item() + margin)
+    ax.set_ylim(lo[1].item() - margin, hi[1].item() + margin)
     output_dir = Path(__file__).parent / "data"
     output_dir.mkdir(exist_ok=True)
-    fig.savefig(output_dir / "sample.png")
+    fig.savefig(output_dir / "sample.png", bbox_inches="tight")
+    enable_pan_zoom(fig, ax)
     plt.show()
+
+
+def enable_pan_zoom(fig: Figure, ax: Axes, factor: float = 1.2) -> None:
+    """Drag to pan, scroll to zoom around the cursor."""
+
+    def on_scroll(event: MouseEvent) -> None:
+        if event.inaxes is not ax or event.xdata is None or event.ydata is None:
+            return
+        scale = 1 / factor if event.button == "up" else factor
+        x0, x1 = ax.get_xlim()
+        y0, y1 = ax.get_ylim()
+        cx, cy = event.xdata, event.ydata
+        ax.set_xlim(cx - (cx - x0) * scale, cx + (x1 - cx) * scale)
+        ax.set_ylim(cy - (cy - y0) * scale, cy + (y1 - cy) * scale)
+        fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect("scroll_event", on_scroll)  # type: ignore[arg-type]
+    toolbar = fig.canvas.toolbar
+    if toolbar is not None and hasattr(toolbar, "pan"):
+        toolbar.pan()  # start in pan mode: left-drag pans
 
 
 if __name__ == "__main__":
