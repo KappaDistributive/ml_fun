@@ -1,12 +1,11 @@
 from datetime import datetime
 from pathlib import Path
-from typing import List, Tuple
 
 import gymnasium as gym
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-import torch.nn as nn
+from torch import nn
 from torch.distributions import Normal
 
 
@@ -61,16 +60,16 @@ def collect_rollouts(
     num_episodes: int,
     device: torch.device,
     reward_scale: float = 0.1,
-) -> Tuple[
-    torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, List[float]
+) -> tuple[
+    torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, list[float]
 ]:
     """Collect episodes and compute GAE. Returns tensors ready for PPO updates."""
-    all_obs: List[torch.Tensor] = []
-    all_actions: List[torch.Tensor] = []
-    all_log_probs: List[torch.Tensor] = []
-    all_advantages: List[torch.Tensor] = []
-    all_returns: List[torch.Tensor] = []
-    ep_rewards: List[float] = []
+    all_obs: list[torch.Tensor] = []
+    all_actions: list[torch.Tensor] = []
+    all_log_probs: list[torch.Tensor] = []
+    all_advantages: list[torch.Tensor] = []
+    all_returns: list[torch.Tensor] = []
+    ep_rewards: list[float] = []
 
     gamma = 0.99
     lam = 0.95
@@ -151,8 +150,8 @@ def ppo(
     clip_eps: float = 0.2,
     entropy_coeff: float = 1e-3,
     print_every: int = 5,
-) -> List[float]:
-    all_rewards: List[float] = []
+) -> list[float]:
+    all_rewards: list[float] = []
 
     for update in range(1, num_updates + 1):
         obs, actions, old_log_probs, advantages, returns, ep_rewards = collect_rollouts(
@@ -248,7 +247,7 @@ def demo_run(
     render_env.close()
 
 
-def plot_run(plot_path: Path, rewards: List[float]) -> None:
+def plot_run(plot_path: Path, rewards: list[float]) -> None:
     episodes = np.arange(1, len(rewards) + 1)
     running_avg = np.convolve(rewards, np.ones(50) / 50, mode="valid")
 
