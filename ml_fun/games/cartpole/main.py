@@ -1,12 +1,11 @@
 from datetime import datetime
 from pathlib import Path
-from typing import List, Tuple
 
 import gymnasium as gym
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-import torch.nn as nn
+from torch import nn
 from torch.distributions import Categorical
 
 
@@ -22,7 +21,7 @@ class Policy(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)
 
-    def act(self, obs: np.ndarray) -> Tuple[int, torch.Tensor]:
+    def act(self, obs: np.ndarray) -> tuple[int, torch.Tensor]:
         logits = self.forward(torch.as_tensor(obs, dtype=torch.float32))
         dist = Categorical(logits=logits)
         action = dist.sample()
@@ -31,7 +30,7 @@ class Policy(nn.Module):
         return action_item, dist.log_prob(action)
 
 
-def compute_returns(rewards: List[float], gamma: float) -> torch.Tensor:
+def compute_returns(rewards: list[float], gamma: float) -> torch.Tensor:
     returns = []
     g = 0.0
     for r in reversed(rewards):
@@ -52,13 +51,13 @@ def reinforce(
     num_episodes: int = 1000,
     gamma: float = 0.99,
     print_every: int = 50,
-) -> List[float]:
-    all_rewards: List[float] = []
+) -> list[float]:
+    all_rewards: list[float] = []
 
     for ep in range(1, num_episodes + 1):
         obs, _ = env.reset()
-        log_probs: List[torch.Tensor] = []
-        rewards: List[float] = []
+        log_probs: list[torch.Tensor] = []
+        rewards: list[float] = []
 
         done = False
         while not done:
@@ -115,7 +114,7 @@ def demo_run(checkpoint_path: Path) -> None:
     render_env.close()
 
 
-def plot_run(plot_path: Path, rewards: List[float]) -> None:
+def plot_run(plot_path: Path, rewards: list[float]) -> None:
     episodes = np.arange(1, len(rewards) + 1)
     running_avg = np.convolve(rewards, np.ones(50) / 50, mode="valid")
 
