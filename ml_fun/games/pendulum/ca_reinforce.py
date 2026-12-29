@@ -94,21 +94,32 @@ def train(
         loss.backward()
         optimizer.step()
 
-        if update == 1 or update % 10 == 0:
-            print(
-                f"update {update:4d} | return {np.mean(episode_returns):7.1f} | "
-                f"std {policy.log_std.exp().detach().numpy().round(3)}"
-            )
+        print(
+            f"update {update:4d} | return {np.mean(episode_returns):7.1f} | "
+            f"std {policy.log_std.exp().detach().numpy().round(3)}"
+        )
+
+
+def evaluate(
+    env_name: str, policy: GaussianPolicy
+) -> tuple[list[np.ndarray], list[np.ndarray], list[float]]:
+    env = gym.make(env_name, render_mode="human")
+    observations, actions, rewards = run_episode(env, policy, deterministic=True)
+    env.close()
+    return observations, actions, rewards
 
 
 def main() -> None:
     torch.manual_seed(42)
-    env = gym.make("InvertedPendulum-v5")
+    env_name = "InvertedPendulum-v5"
+    env = gym.make(env_name)
     env.reset(seed=42)
     assert env.observation_space.shape is not None
     assert env.action_space.shape is not None
     policy = GaussianPolicy(env.observation_space.shape[0], env.action_space.shape[0])
-    train(env, policy, 100)
+    train(env, policy, 200)
+    evaluate(env_name, policy)
+    env.close()
 
 
 if __name__ == "__main__":
