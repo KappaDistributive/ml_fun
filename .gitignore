@@ -16,7 +16,7 @@ ml_fun/lang_detect/outputs
 # Distribution / packaging
 .aim
 .Python
-build/
+**/build/
 develop-eggs/
 dist/
 downloads/

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# cucc: compile CUDA sources with nvcc when available, otherwise with the CPU
+# simulator in ../cudasim. Takes nvcc-style arguments, e.g.
+#   cucc -O2 -arch=native examples/vector_add.cu -o build/vector_add
+#
+# Backend choice: CUDASIM=1 forces the simulator, CUDASIM=0 forces nvcc.
+# By default nvcc is used if it is on PATH or in $CUDA_HOME/bin.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+nvcc_bin="$(command -v nvcc || true)"
+if [[ -z "$nvcc_bin" && -n "${CUDA_HOME:-}" && -x "$CUDA_HOME/bin/nvcc" ]]; then
+  nvcc_bin="$CUDA_HOME/bin/nvcc"
+fi
+
+case "${CUDASIM:-auto}" in
+  1) backend=sim ;;
+  0) [[ -n "$nvcc_bin" ]] || { echo "cucc: CUDASIM=0 but nvcc not found" >&2; exit 1; }
+     backend=nvcc ;;
+  *) backend=$([[ -n "$nvcc_bin" ]] && echo nvcc || echo sim) ;;
+esac
+
+if [[ "$backend" == nvcc ]]; then
+  [[ -n "${CUCC_QUIET:-}" ]] || echo "cucc: backend=nvcc ($nvcc_bin)" >&2
+  exec "$nvcc_bin" "$@"
+fi
+
+[[ -n "${CUCC_QUIET:-}" ]] || echo "cucc: backend=cudasim (CPU simulation)" >&2
+
+cxx="${CXX:-clang++}"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/cucc.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+
+args=()
+skip_next=0
+for a in "$@"; do
+  if (( skip_next )); then skip_next=0; continue; fi
+  case "$a" in
+    # GPU-only nvcc flags have no meaning on the CPU.
+    -arch|-code|-gencode|--gpu-architecture|--gpu-code|-ccbin|-Xptxas|-maxrregcount)
+      skip_next=1 ;;
+    -arch=*|-code=*|-gencode=*|--gpu-architecture=*|--gpu-code=*|-ccbin=*|-Xptxas=*| \
+    -maxrregcount=*|-lineinfo|--use_fast_math|-use_fast_math|--expt-*|-rdc=*|--relocatable-device-code=*)
+      ;;
+    *.cu)
+      # Rewrite kernel launches and dynamic shared memory into plain C++,
+      # line by line so compiler diagnostics keep the original line numbers.
+      out="$tmp/$(basename "${a%.cu}")_$RANDOM.cpp"
+      abs="$(cd "$(dirname "$a")" && pwd)/$(basename "$a")"
+      {
+        printf '#line 1 "%s"\n' "$abs"
+        perl -pe '
+          s/([A-Za-z_][\w:]*(?:\s*<[^<>;()]*>)?)\s*<<<\s*(.*?)\s*>>>\s*\(/cudasim::launch($1, $2)(/g;
+          s/extern\s+__shared__\s+(?:__align__\s*\(\s*\d+\s*\)\s*)?(.+?)\s+(\w+)\s*\[\s*\]\s*;/$1* $2 = reinterpret_cast<$1*>(cudasim::dynamic_smem());/g;
+        ' "$a"
+      } > "$out"
+      args+=("$out")
+      # Quoted includes are looked up next to the original file.
+      args+=("-iquote" "$(dirname "$abs")") ;;
+    *) args+=("$a") ;;
+  esac
+done
+
+"$cxx" -std=c++20 -pthread -I"$root/cudasim/include" "${args[@]}"
